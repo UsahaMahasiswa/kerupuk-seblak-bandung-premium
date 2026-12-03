@@ -1,7 +1,7 @@
 const COOKIE = '__Host-ksb_session';
 const SESSION_SECONDS = 60 * 60 * 24 * 30;
 const FREE_SHIPPING = 70000;
-const SHIPPING_FEE = 10000;
+const SHIPPING_FEE = 7000;
 const APPROVED_OWNER_PHONES = new Set(['6289504150803','6281292971153']);
 const PRODUCT_NAMES = {
   obor: 'Kerupuk Pangsit', rante: 'Kerupuk Rante', mawarputih: 'Kerupuk Mawar Putih (Rafael)',
@@ -9,9 +9,28 @@ const PRODUCT_NAMES = {
   bawangwarna: 'Kerupuk Bawang Warna', jengkol: 'Kerupuk Jengkol Asbes', pipa: 'Makaroni Bantat / Pipa'
 };
 const INGREDIENT_IDS = new Set(['atom','kencur','aida','rawit','bawang-goreng','daun-jeruk','bbq','jagung-bakar','balado','keju']);
-const SIGNATURE_IDS = new Set(['original','pedas','jeruk','bbq','jagung','balado']);
+const SIGNATURE_RECIPES = {
+  original:{name:'Bandung Original',recipe:[['atom',1.5,'sdt'],['kencur',1,'sdt'],['aida',1,'sdt'],['bawang-goreng',.5,'sdt']]},
+  pedas:{name:'Cikur Jeletot',recipe:[['atom',1,'sdt'],['kencur',1.5,'sdt'],['aida',1.5,'sdt'],['rawit',.5,'sdt'],['bawang-goreng',.25,'sdt']]},
+  jeruk:{name:'Bandung Jeruk',recipe:[['atom',1,'sdt'],['kencur',1,'sdt'],['aida',.5,'sdt'],['daun-jeruk',1,'sdt'],['bawang-goreng',.5,'sdt']]},
+  bbq:{name:'BBQ Bandung Fusion',recipe:[['bbq',1,'sdm'],['kencur',.25,'sdt'],['bawang-goreng',.25,'sdt'],['aida',.25,'sdt']]},
+  jagung:{name:'Jagung Bakar Bandung',recipe:[['jagung-bakar',1,'sdm'],['kencur',.125,'sdt'],['aida',.25,'sdt'],['bawang-goreng',.125,'sdt']]},
+  balado:{name:'Balado Daun Jeruk',recipe:[['balado',1,'sdm'],['daun-jeruk',.5,'sdt'],['kencur',.125,'sdt'],['rawit',.25,'sdt']]},
+  cheese:{name:'Cheese Cikur',recipe:[['keju',1,'sdm'],['kencur',.125,'sdt'],['bawang-goreng',.25,'sdt'],['aida',.125,'sdt']]}
+};
+const SIGNATURE_IDS = new Set(Object.keys(SIGNATURE_RECIPES));
+function signatureForSettings(settings,id) {
+  const base=SIGNATURE_RECIPES[id];
+  if(!base)return null;
+  const rows=Array.isArray(settings?.signatureRecipes?.[id])?new Map(settings.signatureRecipes[id].map(row=>[String(row.id),Number(row.amount)])):null;
+  const recipe=base.recipe.map(([ingredient,defaultAmount,unit])=>{
+    const amount=rows?.has(ingredient)?rows.get(ingredient):defaultAmount;
+    return [ingredient,Number.isFinite(amount)?Math.max(0,Math.min(10,amount)):defaultAmount,unit];
+  }).filter(([,amount])=>amount>0);
+  return {name:base.name,recipe:recipe.length?recipe:base.recipe};
+}
 const DEFAULT_SETTINGS = {
-  pricePer100g:11900,hppPer100g:0,pouchCost:0,shippingFee:SHIPPING_FEE,freeShippingSubtotal:FREE_SHIPPING,
+  pricePerPouch:23800,hppPerPouch:0,pouchCost:0,shippingFee:SHIPPING_FEE,freeShippingSubtotal:FREE_SHIPPING,
   maxPackagesDay:30,initialCash:0,payee:'Trio Seblak',whatsapp:'',qrisImage:'',heroImage:'',brandLogo:'',storyImage:'',
   flavorImages:{},ingredientImages:{},productImages:{},
   paymentNote:'Scan QRIS dan unggah bukti pembayaran. Pesanan menunggu verifikasi pemilik.'
@@ -99,7 +118,11 @@ async function ensureState(env) {
 async function getState(env) {
   await ensureState(env);
   const row = await env.DB.prepare('SELECT settings_json,stock_json,ledger_json FROM site_state WHERE id=1').first();
-  return {settings:{...DEFAULT_SETTINGS,...JSON.parse(row.settings_json||'{}')},stock:JSON.parse(row.stock_json||'{}'),ledger:JSON.parse(row.ledger_json||'[]'),rawStockJson:row.stock_json};
+  const storedSettings=JSON.parse(row.settings_json||'{}'),settings={...DEFAULT_SETTINGS,...storedSettings};
+  if(storedSettings.pricePerPouch==null)settings.pricePerPouch=Math.max(0,Number(storedSettings.pricePer100g)||11900)*2;
+  if(storedSettings.hppPerPouch==null)settings.hppPerPouch=Math.max(0,Number(storedSettings.hppPer100g)||0)*2;
+  delete settings.pricePer100g;delete settings.hppPer100g;
+  return {settings,stock:JSON.parse(row.stock_json||'{}'),ledger:JSON.parse(row.ledger_json||'[]'),rawStockJson:row.stock_json};
 }
 async function versionMediaUrls(env,settings) {
   const next=structuredClone(settings||{}),rows=await env.DB.prepare('SELECT media_key,updated_at FROM media').all(),versions=new Map((rows.results||[]).map(row=>[row.media_key,row.updated_at]));
@@ -115,7 +138,7 @@ async function versionMediaUrls(env,settings) {
 }
 function publicSettings(settings) {
   const copy = structuredClone(settings);
-  delete copy.hppPer100g; delete copy.pouchCost; delete copy.initialCash;
+  delete copy.hppPerPouch; delete copy.pouchCost; delete copy.initialCash;
   return copy;
 }
 function mediaKeyFor(group,id) { return `${group}/${id}`; }
@@ -220,7 +243,7 @@ async function createOrder(request,env,session) {
   const items=[];
   for(const raw of body.items) {
     const weight=Number(raw.weight),qty=Number(raw.qty);
-    if(![100,200,300].includes(weight)||!Number.isInteger(qty)||qty<1||qty>99||!Array.isArray(raw.mix)||!raw.mix.length) return fail('Racikan pesanan tidak valid.');
+    if(weight!==200||!Number.isInteger(qty)||qty<1||qty>99||!Array.isArray(raw.mix)||!raw.mix.length) return fail('Setiap pouch saat ini berukuran 200 g. Perbarui pilihan lalu coba lagi.');
     const mix=[];
     for(const part of raw.mix) {
       const id=String(part.id||''),grams=Number(part.grams);
@@ -229,12 +252,14 @@ async function createOrder(request,env,session) {
     }
     if(Math.abs(mix.reduce((sum,row)=>sum+row.grams,0)-weight)>1) return fail('Jumlah gram campuran tidak sama dengan berat pouch.');
     const seasoningMode=raw.seasoningMode==='custom'?'custom':'signature';
-    const seasonings=(Array.isArray(raw.seasonings)?raw.seasonings:[]).slice(0,10).filter(s=>INGREDIENT_IDS.has(String(s.id))&&Number(s.spoons)>0&&Number(s.spoons)<=5).map(s=>({id:String(s.id),spoons:Number(s.spoons)}));
+    const signatureId=String(raw.signatureId||raw.flavor||'original'),signature=signatureForSettings(settings,signatureId);
+    const seasonings=seasoningMode==='signature'&&signature?signature.recipe.map(([id,amount,unit])=>({id,spoons:amount*(unit==='sdm'?3:1)})):(Array.isArray(raw.seasonings)?raw.seasonings:[]).slice(0,10).filter(s=>INGREDIENT_IDS.has(String(s.id))&&Number(s.spoons)>0&&Number(s.spoons)<=5).map(s=>({id:String(s.id),spoons:Number(s.spoons)}));
     if(!seasonings.length) return fail('Pilih bumbu sebelum memesan.');
-    const unitPrice=Math.round((Number(settings.pricePer100g)||0)*weight/100);
+    if(seasoningMode==='signature'&&!signature)return fail('Pilih salah satu racikan Signature yang tersedia.');
     items.push({...raw,id:String(raw.id||crypto.randomUUID()).slice(0,80),weight,qty,mix,seasonings,seasoningMode,
-      flavor:SIGNATURE_IDS.has(raw.flavor)?raw.flavor:'original',signatureId:SIGNATURE_IDS.has(raw.signatureId)?raw.signatureId:null,
-      price:unitPrice,unitCost:Math.round((Number(settings.hppPer100g)||0)*weight/100+(Number(settings.pouchCost)||0))});
+      flavor:seasoningMode==='signature'?signatureId:seasonings[0].id,signatureId:seasoningMode==='signature'?signatureId:null,
+      signatureName:seasoningMode==='signature'?signature.name:'',signatureVersion:seasoningMode==='signature'?2:0,signatureRecipe:seasoningMode==='signature'?signature.recipe.map(([id,amount,unit])=>({id,amount,unit})):[],seasoningVersion:2,
+      price:Math.max(0,Math.round(Number(settings.pricePerPouch)||0)),unitCost:Math.max(0,Math.round(Number(settings.hppPerPouch)||0)+(Number(settings.pouchCost)||0))});
   }
   const packages=items.reduce((sum,item)=>sum+item.qty,0),subtotal=items.reduce((sum,item)=>sum+item.price*item.qty,0),freeThreshold=Math.max(0,Number(settings.freeShippingSubtotal)||FREE_SHIPPING),shipping=subtotal>=freeThreshold?0:Math.max(0,Number(settings.shippingFee??SHIPPING_FEE)),total=subtotal+shipping;
   const used={};
@@ -304,7 +329,24 @@ async function saveOwnerState(request,env) {
   const body=await parseJson(request),old=await getState(env),settings={...old.settings,...(body.settings||{})},stock={...old.stock,...(body.stock||{})};
   const shippingFee=Number(settings.shippingFee??old.settings.shippingFee??SHIPPING_FEE);
   if(!Number.isInteger(shippingFee)||shippingFee<0||shippingFee>1_000_000)return fail('Tarif ongkir harus bilangan bulat antara Rp0 dan Rp1.000.000.');
-  settings.shippingFee=shippingFee;settings.freeShippingSubtotal=FREE_SHIPPING;
+  const freeShippingSubtotal=Number(settings.freeShippingSubtotal??FREE_SHIPPING);
+  if(!Number.isInteger(freeShippingSubtotal)||freeShippingSubtotal<1_000||freeShippingSubtotal>10_000_000)return fail('Batas gratis ongkir harus antara Rp1.000 dan Rp10.000.000.');
+  settings.shippingFee=shippingFee;settings.freeShippingSubtotal=freeShippingSubtotal;
+  if(settings.signatureRecipes!==undefined){
+    const normalizedRecipes={};
+    for(const [signatureId,base] of Object.entries(SIGNATURE_RECIPES)){
+      const rows=settings.signatureRecipes?.[signatureId];
+      if(!Array.isArray(rows)||rows.length!==base.recipe.length)return fail('Takaran '+base.name+' tidak lengkap.');
+      const clean=base.recipe.map(([ingredient,defaultAmount,unit],index)=>{
+        const row=rows[index],amount=Number(row?.amount);
+        if(String(row?.id)!==ingredient||!Number.isFinite(amount)||amount<0||amount>10)return null;
+        return {id:ingredient,amount,unit};
+      });
+      if(clean.some(row=>!row)||!clean.some(row=>row.amount>0))return fail('Periksa kembali takaran '+base.name+'. Minimal satu bumbu harus lebih dari 0.');
+      normalizedRecipes[signatureId]=clean;
+    }
+    settings.signatureRecipes=normalizedRecipes;
+  }
   for(const id of Object.keys(PRODUCT_NAMES)) stock[id]=Math.max(0,Math.round(Number(stock[id])||0));
   const media=await saveSettingsAndMedia(env,settings),ledger=Array.isArray(body.ledger)?body.ledger.slice(-500):old.ledger;
   const stmt=env.DB.prepare('UPDATE site_state SET settings_json=?,stock_json=?,ledger_json=?,updated_at=? WHERE id=1')

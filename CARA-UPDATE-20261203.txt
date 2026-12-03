@@ -1,0 +1,27 @@
+PANDUAN UPDATE WEBSITE KERUPUK SEBLAK BANDUNG PREMIUM
+
+Paket ini memperbarui ukuran pouch menjadi 200 g, tujuh resep Signature, pengaturan takaran resep, tampilan foto dan tulisan, checkout satu halaman, serta ringkasan analisis keuangan.
+
+LANGKAH UPDATE DENGAN GITHUB DESKTOP
+
+1. Buka GitHub Desktop dan pilih repository lokal kerupuk-seblak-bandung-premium.
+2. Jika ada perubahan lokal yang belum di-commit, simpan/commit terlebih dahulu agar tidak tertimpa.
+3. Unduh ZIP update, lalu ekstrak ke folder sementara.
+4. Salin isi folder hasil ekstrak ke folder utama repository lokal. Izinkan Windows mengganti file yang namanya sama. Pertahankan folder assets saat menyalin.
+5. Paket hanya berisi file website yang berubah. Jangan mengganti wrangler.jsonc atau folder migrations; keduanya berisi konfigurasi Worker dan D1 yang sudah terhubung.
+6. Kembali ke GitHub Desktop. Pastikan daftar Changes menampilkan index.html, app-v2.js, worker.js, experience.css, dua ilustrasi SVG di assets, dan panduan ini.
+7. Pada kotak Summary tulis: Update resep Signature 200 g dan checkout. Klik Commit to main.
+8. Klik Push origin di bagian atas GitHub Desktop.
+9. Buka Cloudflare Dashboard → Workers & Pages → kerupuk-seblak-bandung-premium → Deployments. Tunggu deployment terbaru berstatus Ready.
+10. Buka alamat workers.dev, muat ulang halaman. Versi aset baru memakai cache key baru.
+
+SETELAH WEBSITE DIPERBARUI
+
+1. Masuk ke akun pemilik, buka Pengaturan.
+2. Isi harga jual dan HPP untuk satu pouch 200 g.
+3. Periksa ongkir dan batas gratis ongkir; ubah sesuai kondisi terbaru.
+4. Di bagian Takaran Signature, atur sendok untuk setiap bumbu. Satuan sdt/sdm mengikuti label pada layar; isi 0 untuk bumbu yang tidak dipakai. Takaran baru berlaku untuk pesanan baru, struk pesanan lama tetap menyimpan resep saat dibeli.
+5. Periksa nama penerima pembayaran dan gambar QRIS, lalu klik Simpan pengaturan.
+6. Jika ingin mengganti logo/foto, pilih file di bagian terkait dan simpan pengaturan.
+
+Paket ini tidak membawa wrangler.jsonc, secrets, atau migrasi database. Pesanan dan akun yang sudah tersimpan berada di D1 Cloudflare dan tidak perlu dihapus untuk menerapkan update.
